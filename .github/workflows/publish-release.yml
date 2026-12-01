@@ -76,7 +76,8 @@ jobs:
           if gh release view "$TAG" >/dev/null 2>&1; then
             echo "Release $TAG 已存在，追加固件"
           else
-            gh release create "$TAG" --title "$TAG" --generate-notes
+            gh release create "$TAG" --title "$TAG" \
+              --notes "Armbian uefi-x86 · Debian Bookworm · current kernel · Server (built 2026-12-01). Default user root / password 1234."
           fi
           # 上传全部固件文件；同名 asset 用 --clobber 覆盖
           mapfile -d '' files < <(find firmware -type f -print0)

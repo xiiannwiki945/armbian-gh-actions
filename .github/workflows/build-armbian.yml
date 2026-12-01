@@ -1,10 +1,8 @@
 name: Build Armbian (Wyse 5070 / uefi-x86 Bookworm Server)
 
-# 手动触发，或在 push 到 main 时自动触发
+# 仅手动触发，避免日常 push（如发布 workflow 更新）误触发 2~4 小时的编译
 on:
   workflow_dispatch:
-  push:
-    branches: [ main ]
 
 permissions:
   contents: read

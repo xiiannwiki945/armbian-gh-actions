@@ -1,0 +1,86 @@
+name: Build Armbian (Wyse 5070 / uefi-x86 Bookworm Server)
+
+# 手动触发，或在 push 到 main 时自动触发
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    # Armbian 官方支持在 Ubuntu 22.04 (Jammy) 上原生构建，兼容性最好
+    runs-on: ubuntu-22.04
+    timeout-minutes: 360
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Free disk space
+        id: free_space
+        run: |
+          echo "=== before ==="
+          df -hT /
+          # 删除 GitHub runner 预装但编译用不到的软件，腾出空间（Armbian 编译约需 50G）
+          sudo rm -rf /usr/share/dotnet
+          sudo rm -rf /opt/ghc
+          sudo rm -rf /usr/local/share/boost
+          sudo rm -rf /usr/local/lib/android
+          sudo rm -rf /usr/local/share/powershell
+          sudo rm -rf /usr/local/.ghcup
+          sudo rm -rf /usr/lib/jvm
+          sudo rm -rf /usr/local/lib/node_modules
+          sudo rm -rf /usr/local/share/chromium
+          sudo rm -rf /opt/hostedtoolcache
+          sudo swapoff -a || true
+          sudo rm -f /swapfile || true
+          docker image prune -af >/dev/null 2>&1 || true
+          echo "=== after ==="
+          df -hT /
+
+      - name: Clone Armbian build framework
+        run: |
+          git clone --depth=1 --branch=main https://github.com/armbian/build.git build
+          echo "Armbian build framework cloned."
+
+      - name: Build Armbian image
+        id: build
+        run: |
+          cd build
+          ./compile.sh \
+            BOARD=uefi-x86 \
+            BRANCH=current \
+            RELEASE=bookworm \
+            BUILD_MINIMAL=no \
+            BUILD_DESKTOP=no \
+            BUILD_ONLY=default \
+            HOST=armbian \
+            KERNEL_CONFIGURE=no \
+            EXPERT=yes \
+            COMPRESS_OUTPUTIMAGE="xz sha" \
+            SHARE_LOG=yes
+          echo "=== build output images ==="
+          ls -lh output/images/
+
+      - name: Upload Armbian image
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: armbian-uefi-x86-bookworm-server
+          path: build/output/images/*
+          if-no-files-found: error
+          retention-days: 90
+
+      - name: Upload debug logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: armbian-build-debug-logs
+          path: |
+            build/output/debug/
+            build/output/images/*.txt
+          if-no-files-found: warn
+          retention-days: 30

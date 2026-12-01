@@ -1,0 +1,89 @@
+name: Publish Kwrt Firmware Release
+
+# 本机公网上传 GitHub Release 大文件会被卡死，改由云端 runner 发布：
+# 从已成功的 Build Kwrt 运行里下载固件 artifact，合并后上传到 Release。
+# 用法：Actions → Publish Kwrt Firmware Release → Run workflow
+#   tag  ：发布到哪个 Release（默认 v25.12.6-20261130，已存在则追加固件）
+#   runs ：可选，逗号分隔的 run id；留空 = 自动取最近 3 个成功的云编译运行
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: '发布到哪个 Release（已存在则追加固件）'
+        required: true
+        default: 'v25.12.6-20261130'
+        type: string
+      runs:
+        description: '可选：逗号分隔的 run id；留空 = 自动取最近 3 个成功的云编译运行'
+        required: false
+        default: ''
+        type: string
+
+permissions:
+  contents: write   # 创建/更新 Release、上传 asset
+  actions: read     # 查询运行、下载 artifact
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 解析来源 run id
+        id: resolve
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          RUNS: ${{ inputs.runs }}
+        run: |
+          set -euo pipefail
+          if [ -n "${RUNS// /}" ]; then
+            echo "ids=$RUNS" >> "$GITHUB_OUTPUT"
+            echo "使用指定 run: $RUNS"
+          else
+            # 自动取最近 3 个成功的“云编译”运行，排除本发布 workflow 自身
+            ids=$(gh api "repos/$REPO/actions/runs?status=success&per_page=100" \
+              --jq '[.workflow_runs[]
+                     | select((.name | test("publish"; "i")) | not)
+                     | .id] | .[0:3] | join(",")')
+            echo "ids=$ids" >> "$GITHUB_OUTPUT"
+            echo "自动选取 run: $ids"
+          fi
+
+      - name: 下载并合并 artifact
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          RUN_IDS: ${{ steps.resolve.outputs.ids }}
+        run: |
+          set -euo pipefail
+          mkdir -p firmware
+          IFS=',' read -ra ids <<< "$RUN_IDS"
+          for id in "${ids[@]}"; do
+            id="$(echo "$id" | tr -d ' ')"
+            [ -z "$id" ] && continue
+            echo "=== 下载 run $id 的 artifact ==="
+            gh run download "$id" --repo "$REPO" --dir "firmware/run-$id"
+          done
+          echo "=== 合并后的固件文件 ==="
+          find firmware -type f -printf '%p  %s bytes\n' | sort
+
+      - name: 创建或追加 Release 并上传固件
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release $TAG 已存在，追加固件"
+          else
+            gh release create "$TAG" --title "$TAG" --generate-notes
+          fi
+          # 上传全部固件文件；同名 asset 用 --clobber 覆盖
+          mapfile -d '' files < <(find firmware -type f -print0)
+          if [ ${#files[@]} -eq 0 ]; then
+            echo "错误：没有可上传的固件文件" >&2
+            exit 1
+          fi
+          gh release upload "$TAG" "${files[@]}" --clobber
+          echo "=== Release $TAG 资产 ==="
+          gh release view "$TAG" --json assets --jq '.assets[].name'

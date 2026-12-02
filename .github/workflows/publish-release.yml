@@ -71,12 +71,14 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ inputs.tag }}
+          SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
           if gh release view "$TAG" >/dev/null 2>&1; then
             echo "Release $TAG 已存在，追加固件"
           else
-            gh release create "$TAG" --title "$TAG" \
+            # --target 指定目标提交，避免 gh 依赖本地 .git 目录
+            gh release create "$TAG" --title "$TAG" --target "$SHA" \
               --notes "Armbian uefi-x86 · Debian Bookworm · current kernel · Server (built 2026-12-01). Default user root / password 1234."
           fi
           # 上传全部固件文件；同名 asset 用 --clobber 覆盖

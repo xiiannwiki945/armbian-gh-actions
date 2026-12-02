@@ -70,6 +70,7 @@ jobs:
       - name: 创建或追加 Release 并上传固件
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}   # gh 在非 git 目录需要显式指定仓库
           TAG: ${{ inputs.tag }}
           SHA: ${{ github.sha }}
         run: |
